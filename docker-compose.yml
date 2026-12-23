@@ -1,0 +1,21 @@
+# Local Postgres for Twiggy-Genie development
+services:
+  db:
+    image: postgres:17
+    container_name: twiggy-db
+    environment:
+      POSTGRES_USER: twiggy
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}"
+      POSTGRES_DB: twiggy
+    ports:
+      - "127.0.0.1:5433:5432"          # only this laptop can connect; 5433 avoids clashing with a local Postgres on 5432
+    volumes:
+      - twiggy_pgdata:/var/lib/postgresql/data   # keeps the data when the container restarts
+    healthcheck:                       # lets Docker report when Postgres is ready
+      test: ["CMD-SHELL", "pg_isready -U twiggy -d twiggy"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  twiggy_pgdata:
