@@ -1,0 +1,13 @@
+# Twiggy-Genie data foundation decisions
+
+| Decision | Reason | Alternative |
+| --- | --- | --- |
+| Use PostgreSQL 17 in Docker Compose, with host port 5433, a named data volume, and a readiness check. | Developers can run the same local database version with persistent state and a clear readiness signal. | Use a separately managed PostgreSQL server or an ephemeral container database. |
+| Use SQLAlchemy 2.x declarative ORM models with synchronous sessions. | The importer and current data layer use the synchronous ORM API, with model metadata available to Alembic. | Use raw SQL or an asynchronous SQLAlchemy engine. |
+| Use `psycopg2-binary` as SQLAlchemy's PostgreSQL driver. | It provides the PostgreSQL driver required by the current synchronous connection URL and local setup. | Use another PostgreSQL driver such as psycopg 3. |
+| Load `DATABASE_URL` with `python-dotenv` from the repository-root `.env`; allow process environment variables to take precedence. | The same configuration can be supplied locally in a private file or by the deployment environment, without storing credentials in source. | Hard-code a URL or add a separate settings framework. |
+| Manage schema changes with Alembic and use `Base.metadata` from the ORM models. | Versioned migrations keep the database schema explicit and trackable. | Create tables directly with `metadata.create_all()` or manage SQL manually. |
+| Use migration revision `5cc035b9ba81` to create the `restaurants` and `dishes` tables. | It establishes the current PostgreSQL schema from the SQLAlchemy models, including arrays, constraints, indexes, and the dish-to-restaurant foreign key. | Create the tables manually or split this initial schema into separate revisions. |
+| Keep cuisines and allergens as PostgreSQL arrays, with allergens nullable; store dish prices as integer rupees. | Arrays fit the current classifications, nullable allergens preserve unknown data separately from an empty list, and integer prices avoid fractional currency values. | Normalize classifications into separate tables, use JSON, or store prices as floating-point values. |
+| Restrict restaurant deletion while dishes reference it, and index restaurant city, cuisine arrays, restaurant/availability, and allergen arrays. | These constraints protect references and values; the indexes support the current lookup fields. | Cascade restaurant deletion or omit these constraints and indexes. |
+| Import the JSON datasets with PostgreSQL ID-based upserts inside one transaction. | Repeated imports update existing records without duplicate IDs, and a failure in either dataset rolls back both. | Delete and reload tables or issue independent non-transactional inserts. |
