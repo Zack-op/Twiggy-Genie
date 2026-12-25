@@ -22,6 +22,16 @@ class Settings(BaseSettings):
     auth_session_ttl_hours: int = Field(default=24, ge=1, le=24 * 365)
     lifecycle_stage_seconds: int = Field(default=30, ge=1, le=86_400)
     lifecycle_poll_seconds: float = Field(default=1.0, gt=0, le=60)
+    mcp_allowed_hosts: list[str] = Field(
+        default_factory=lambda: ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+    )
+    mcp_allowed_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://127.0.0.1:*",
+            "http://localhost:*",
+            "http://[::1]:*",
+        ]
+    )
 
     @field_validator("database_url")
     @classmethod
@@ -30,6 +40,15 @@ class Settings(BaseSettings):
         if not value.startswith(("postgresql://", "postgresql+psycopg2://")):
             raise ValueError("DATABASE_URL must use PostgreSQL")
         return value
+
+    @field_validator("mcp_allowed_hosts", "mcp_allowed_origins")
+    @classmethod
+    def validate_mcp_allowlist(cls, value: list[str]) -> list[str]:
+        """Require explicit non-empty host and origin allowlist entries."""
+        normalized = [entry.strip() for entry in value]
+        if not normalized or any(not entry for entry in normalized):
+            raise ValueError("MCP host and origin allowlists must contain non-empty entries")
+        return normalized
 
 
 @lru_cache(maxsize=1)

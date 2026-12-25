@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
+from mcp.server.transport_security import TransportSecuritySettings
 
 from app.api.routes.health import router as health_router
 from app.api.routes.identity import router as identity_router
@@ -21,6 +22,7 @@ from app.api.routes.orders import router as orders_router
 from app.core.errors import AppError
 from app.core.settings import get_settings
 from app.database import SessionLocal
+from app.mcp import BearerAuthMiddleware, MCPPathNormalizer, create_mcp_server
 from app.schemas.common import ErrorResponse
 from app.services.orders import process_due_orders
 
@@ -41,33 +43,46 @@ def create_app(
 ) -> FastAPI:
     """Build an app with an injectable session factory for isolated integration tests."""
     settings = get_settings()
+    mcp_server = create_mcp_server(
+        session_factory,
+        lifecycle_stage_seconds=settings.lifecycle_stage_seconds,
+    )
+    mcp_http_app = mcp_server.streamable_http_app(
+        streamable_http_path="/",
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=settings.mcp_allowed_hosts,
+            allowed_origins=settings.mcp_allowed_origins,
+        ),
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        """Run the persisted lifecycle poller while this API process is alive."""
-        task = None
-        if start_lifecycle_worker:
-            async def poll_orders() -> None:
-                """Poll PostgreSQL for due orders without blocking request handling."""
-                while True:
-                    try:
-                        await asyncio.to_thread(
-                            run_lifecycle_iteration,
-                            session_factory,
-                            settings.lifecycle_stage_seconds,
-                        )
-                    except SQLAlchemyError:
-                        logger.warning("Order lifecycle poll failed; it will retry.")
-                    await asyncio.sleep(settings.lifecycle_poll_seconds)
+        """Run MCP sessions and the persisted order poller for this API process."""
+        async with mcp_server.session_manager.run():
+            task = None
+            if start_lifecycle_worker:
+                async def poll_orders() -> None:
+                    """Poll PostgreSQL for due orders without blocking request handling."""
+                    while True:
+                        try:
+                            await asyncio.to_thread(
+                                run_lifecycle_iteration,
+                                session_factory,
+                                settings.lifecycle_stage_seconds,
+                            )
+                        except SQLAlchemyError:
+                            logger.warning("Order lifecycle poll failed; it will retry.")
+                        await asyncio.sleep(settings.lifecycle_poll_seconds)
 
-            task = asyncio.create_task(poll_orders())
-        try:
-            yield
-        finally:
-            if task is not None:
-                task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await task
+                task = asyncio.create_task(poll_orders())
+            try:
+                yield
+            finally:
+                if task is not None:
+                    task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await task
 
     application = FastAPI(
         title="Twiggy-Genie Commerce API",
@@ -80,6 +95,13 @@ def create_app(
     application.include_router(catalog_router)
     application.include_router(cart_router)
     application.include_router(orders_router)
+    application.add_route(
+        "/mcp",
+        MCPPathNormalizer(BearerAuthMiddleware(mcp_http_app, session_factory)),
+        methods=["GET", "POST", "DELETE"],
+        include_in_schema=False,
+        name="mcp",
+    )
 
     @application.exception_handler(AppError)
     async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
