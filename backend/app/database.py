@@ -1,20 +1,9 @@
-import os
-from pathlib import Path
-
-from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-# Project root
-BASE_DIR = Path(__file__).resolve().parents[2]
+from .core.settings import get_settings
 
-# Load environment variables
-load_dotenv(BASE_DIR / ".env")
-
-DATABASE_URL = os.getenv("DATABASE_URL")
-
-if not DATABASE_URL:
-    raise RuntimeError("DATABASE_URL is missing from .env")
+DATABASE_URL = get_settings().database_url
 
 # PostgreSQL engine
 engine = create_engine(
@@ -32,4 +21,6 @@ SessionLocal = sessionmaker(
 
 # Base class for SQLAlchemy models
 class Base(DeclarativeBase):
+    """Provide shared SQLAlchemy metadata for models and Alembic migrations."""
+
     pass

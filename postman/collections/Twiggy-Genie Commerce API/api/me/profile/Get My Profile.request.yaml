@@ -1,0 +1,13 @@
+$kind: http-request
+description: Read only the profile selected by bearer-token identity.
+url: "{{baseUrl}}/api/me/profile"
+method: GET
+headers:
+  Accept: application/json
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Get My Profile.resources/examples
+order: 1000

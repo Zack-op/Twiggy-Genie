@@ -1,0 +1,130 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/orders"
+  method: GET
+  headers:
+    - key: Accept
+      value: application/json
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "orders": [
+          {
+            "id": "9fd06219-a4bd-4ec3-9cd2-62a6de2a38e0",
+            "status": "string",
+            "restaurant_id": "string",
+            "total_inr": 9440,
+            "order_budget_inr": 4885,
+            "city": "string",
+            "address": "string",
+            "placed_at": "2016-11-08T08:42:44.518Z",
+            "next_transition_at": "1978-09-12T06:49:43.483Z",
+            "items": [
+              {
+                "dish_id": null,
+                "name": "string",
+                "unit_price_inr": 3334,
+                "quantity": 2989,
+                "food_classification": "string",
+                "contains_egg": true,
+                "allergens": null
+              },
+              {
+                "dish_id": "string",
+                "name": "string",
+                "unit_price_inr": 9936,
+                "quantity": 1601,
+                "food_classification": "string",
+                "contains_egg": false,
+                "allergens": [
+                  "string",
+                  "string"
+                ]
+              }
+            ],
+            "events": [
+              {
+                "sequence": 8877,
+                "from_status": null,
+                "to_status": "string",
+                "created_at": "1965-12-20T04:17:46.487Z",
+                "actor": "string",
+                "reason": "string"
+              },
+              {
+                "sequence": 7705,
+                "from_status": null,
+                "to_status": "string",
+                "created_at": "1979-10-10T15:39:06.097Z",
+                "actor": "string",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "id": "ae7b650f-cb67-5486-24f8-e86afdd155a6",
+            "status": "string",
+            "restaurant_id": "string",
+            "total_inr": 7997,
+            "order_budget_inr": 6656,
+            "city": "string",
+            "address": "string",
+            "placed_at": "1979-05-30T18:01:51.382Z",
+            "next_transition_at": "1981-10-27T04:58:27.856Z",
+            "items": [
+              {
+                "dish_id": "string",
+                "name": "string",
+                "unit_price_inr": 734,
+                "quantity": 2425,
+                "food_classification": "string",
+                "contains_egg": true,
+                "allergens": [
+                  "string",
+                  "string"
+                ]
+              },
+              {
+                "dish_id": null,
+                "name": "string",
+                "unit_price_inr": 8728,
+                "quantity": 6542,
+                "food_classification": "string",
+                "contains_egg": true,
+                "allergens": [
+                  "string",
+                  "string"
+                ]
+              }
+            ],
+            "events": [
+              {
+                "sequence": 3779,
+                "from_status": "string",
+                "to_status": "string",
+                "created_at": "2013-04-18T14:39:15.734Z",
+                "actor": "string",
+                "reason": "string"
+              },
+              {
+                "sequence": 9609,
+                "from_status": null,
+                "to_status": "string",
+                "created_at": "1973-04-18T20:11:26.101Z",
+                "actor": "string",
+                "reason": null
+              }
+            ]
+          }
+        ]
+      }
+order: 1000

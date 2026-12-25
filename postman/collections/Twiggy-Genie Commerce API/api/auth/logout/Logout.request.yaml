@@ -1,0 +1,13 @@
+$kind: http-request
+description: Revoke the current opaque bearer session so later requests reject it.
+url: "{{baseUrl}}/api/auth/logout"
+method: POST
+headers:
+  Accept: application/json
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Logout.resources/examples
+order: 1000

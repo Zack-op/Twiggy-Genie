@@ -1,0 +1,13 @@
+$kind: http-request
+description: List only orders owned by the authenticated user.
+url: "{{baseUrl}}/api/orders"
+method: GET
+headers:
+  Accept: application/json
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Orders.resources/examples
+order: 3000

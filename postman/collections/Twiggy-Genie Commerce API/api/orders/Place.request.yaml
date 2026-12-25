@@ -1,0 +1,21 @@
+$kind: http-request
+description: Place only from a valid server preview and required high-value acknowledgement.
+url: "{{baseUrl}}/api/orders"
+method: POST
+headers:
+  Content-Type: application/json
+  Accept: application/json
+body:
+  type: json
+  content: |-
+    {
+      "confirmation_id": "5857c1d3-fde2-bcaa-1977-bfb8f61549e2",
+      "acknowledge_high_value": false
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Place.resources/examples
+order: 4000

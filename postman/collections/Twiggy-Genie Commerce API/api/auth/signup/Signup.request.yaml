@@ -1,0 +1,25 @@
+$kind: http-request
+description: Create all initial account records within the request transaction.
+url: "{{baseUrl}}/api/auth/signup"
+method: POST
+headers:
+  Content-Type: application/json
+  Accept: application/json
+body:
+  type: json
+  content: |-
+    {
+      "city": "string",
+      "diet": "veg",
+      "budget": 1181,
+      "email": "jc7dLzHenumJWnS@OZYmotfRevmYuKjGZ.iqp",
+      "password": "stringstring",
+      "allergens": [
+        "string",
+        "string"
+      ],
+      "address": null
+    }
+settings: {}
+examples: ./.resources/Signup.resources/examples
+order: 1000

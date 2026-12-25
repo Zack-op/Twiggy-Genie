@@ -1,0 +1,20 @@
+$kind: http-request
+description: Create a user-bound five-minute summary from authoritative cart data.
+url: "{{baseUrl}}/api/orders/preview"
+method: POST
+headers:
+  Content-Type: application/json
+  Accept: application/json
+body:
+  type: json
+  content: |-
+    {
+      "order_budget_inr": null
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Preview.resources/examples
+order: 1000

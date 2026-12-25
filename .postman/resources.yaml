@@ -1,0 +1,13 @@
+# Use this workspace to collaborate
+workspace:
+  id: 8c4ed9da-b7e0-46e0-8408-230ba9336b90
+
+cloudResources:
+  collections:
+    ../postman/collections/Twiggy-Genie Commerce API: b99cb275-8090-4dad-a059-8323320785a0
+
+# All resources in the `postman/` folder are automatically registered in Local View.
+# Point to additional files outside the `postman/` folder to register them individually. Example:
+#localResources:
+#  collections:
+#    - ../tests/E2E Test Collection/

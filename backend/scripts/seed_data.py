@@ -8,6 +8,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.database import SessionLocal
 from app.models import Restaurant, Dish
+from app.policies.allergens import normalize_allergens
+from app.policies.classification import derive_food_class, map_meat_or_seafood_v1
 
 
 # --------------------------------------------------
@@ -109,7 +111,7 @@ def prepare_restaurants(records):
 # --------------------------------------------------
 
 def prepare_dishes(records):
-    """Preserve allergen nulls while preparing dish arrays for PostgreSQL."""
+    """Validate source food facts and preserve allergen nulls before any writes."""
 
     prepared = []
 
@@ -117,8 +119,8 @@ def prepare_dishes(records):
         dish = record.copy()
 
         # Preserve None and empty lists separately
-        if dish["allergens"] is not None:
-            dish["allergens"] = list(dish["allergens"])
+        dish["allergens"] = normalize_allergens(dish["allergens"])
+        dish["contains_meat_or_seafood"] = map_meat_or_seafood_v1(dish)
 
         prepared.append(dish)
 
@@ -186,6 +188,14 @@ def seed_database():
 
     restaurant_records = prepare_restaurants(restaurants)
     dish_records = prepare_dishes(dishes)
+    class_counts = {"vegetarian": 0, "egg": 0, "non_vegetarian": 0, "unknown": 0}
+    for dish in dish_records:
+        food_class = derive_food_class(dish["contains_egg"], dish["contains_meat_or_seafood"])
+        class_counts[food_class] += 1
+
+    print("Food classification totals:")
+    for food_class, count in class_counts.items():
+        print(f"{food_class}: {count}")
 
     print("\nConnecting to PostgreSQL...")
 

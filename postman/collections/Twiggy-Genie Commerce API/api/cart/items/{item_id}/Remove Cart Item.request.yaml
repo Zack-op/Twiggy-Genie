@@ -1,0 +1,15 @@
+$kind: http-request
+description: Remove an owned cart line and return the remaining server-calculated cart.
+url: "{{baseUrl}}/api/cart/items/:item_id"
+method: DELETE
+headers:
+  Accept: application/json
+pathVariables:
+  item_id: 866cb863-77eb-ccd6-5a32-a2e3abbbfb97
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Remove Cart Item.resources/examples
+order: 2000

@@ -1,0 +1,22 @@
+$kind: http-request
+description: Replace an owned line quantity without trusting client prices.
+url: "{{baseUrl}}/api/cart/items/:item_id"
+method: PATCH
+headers:
+  Content-Type: application/json
+  Accept: application/json
+pathVariables:
+  item_id: 866cb863-77eb-ccd6-5a32-a2e3abbbfb97
+body:
+  type: json
+  content: |-
+    {
+      "quantity": 2783
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Patch Cart Item.resources/examples
+order: 1000

@@ -1,0 +1,76 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/orders/:order_id/cancel"
+  method: POST
+  headers:
+    - key: Accept
+      value: application/json
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+  pathVariables:
+    order_id: 42cad793-7e55-244f-d396-f4c36b2c51b9
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "id": "6ed50e10-2a63-56e6-1768-5d6cde82edae",
+        "status": "string",
+        "restaurant_id": "string",
+        "total_inr": 9301,
+        "order_budget_inr": 3256,
+        "city": "string",
+        "address": "string",
+        "placed_at": "1967-03-16T02:20:04.451Z",
+        "next_transition_at": null,
+        "items": [
+          {
+            "dish_id": "string",
+            "name": "string",
+            "unit_price_inr": 5927,
+            "quantity": 1494,
+            "food_classification": "string",
+            "contains_egg": true,
+            "allergens": [
+              "string",
+              "string"
+            ]
+          },
+          {
+            "dish_id": null,
+            "name": "string",
+            "unit_price_inr": 7373,
+            "quantity": 2403,
+            "food_classification": "string",
+            "contains_egg": false,
+            "allergens": [
+              "string",
+              "string"
+            ]
+          }
+        ],
+        "events": [
+          {
+            "sequence": 327,
+            "from_status": null,
+            "to_status": "string",
+            "created_at": "2004-12-23T09:07:07.840Z",
+            "actor": "string",
+            "reason": "string"
+          },
+          {
+            "sequence": 7553,
+            "from_status": "string",
+            "to_status": "string",
+            "created_at": "1986-06-04T17:57:35.511Z",
+            "actor": "string",
+            "reason": "string"
+          }
+        ]
+      }
+order: 1000

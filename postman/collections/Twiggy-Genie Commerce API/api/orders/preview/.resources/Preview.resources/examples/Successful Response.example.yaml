@@ -1,0 +1,67 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/orders/preview"
+  method: POST
+  headers:
+    - key: Content-Type
+      value: application/json
+    - key: Accept
+      value: application/json
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+  body:
+    type: json
+    content: |-
+      {
+        "order_budget_inr": null
+      }
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "confirmation_id": "e2abc5dc-a821-30d1-6e82-b3ab44f54930",
+        "expires_at": "1968-07-24T03:42:40.166Z",
+        "restaurant_id": "string",
+        "restaurant_name": "string",
+        "city": "string",
+        "address": "string",
+        "items": [
+          {
+            "dish_id": "string",
+            "name": "string",
+            "unit_price_inr": 9966,
+            "quantity": 6726,
+            "line_total_inr": 2832,
+            "food_classification": "string",
+            "contains_egg": false,
+            "allergens": [
+              "string",
+              "string"
+            ]
+          },
+          {
+            "dish_id": "string",
+            "name": "string",
+            "unit_price_inr": 1748,
+            "quantity": 9424,
+            "line_total_inr": 152,
+            "food_classification": "string",
+            "contains_egg": true,
+            "allergens": [
+              "string",
+              "string"
+            ]
+          }
+        ],
+        "total_inr": 7842,
+        "effective_budget_inr": 1566,
+        "eta_minutes": 9805,
+        "requires_high_value_ack": false
+      }
+order: 1000

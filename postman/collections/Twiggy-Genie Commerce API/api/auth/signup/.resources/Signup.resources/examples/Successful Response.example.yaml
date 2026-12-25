@@ -1,0 +1,35 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/auth/signup"
+  method: POST
+  headers:
+    Content-Type: application/json
+    Accept: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "city": "string",
+        "diet": "veg",
+        "budget": 1181,
+        "email": "jc7dLzHenumJWnS@OZYmotfRevmYuKjGZ.iqp",
+        "password": "stringstring",
+        "allergens": [
+          "string",
+          "string"
+        ],
+        "address": null
+      }
+response:
+  statusCode: 201
+  statusText: Created
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "token": "string",
+        "expires_at": "2009-10-24T12:36:00.358Z"
+      }
+order: 1000

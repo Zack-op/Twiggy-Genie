@@ -1,0 +1,62 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/restaurants/:restaurant_id/menu"
+  method: GET
+  headers:
+    - key: Accept
+      value: application/json
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+  pathVariables:
+    restaurant_id: string
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "restaurant_id": "string",
+        "restaurant_name": "string",
+        "dishes": [
+          {
+            "allowed": false,
+            "food_classification": "string",
+            "contains_egg": false,
+            "reason_codes": [
+              "string",
+              "string"
+            ],
+            "id": "string",
+            "name": "string",
+            "price_inr": 7388,
+            "allergens": null,
+            "spice_level": "string",
+            "prep_minutes": 2791,
+            "available": false
+          },
+          {
+            "allowed": false,
+            "food_classification": "string",
+            "contains_egg": false,
+            "reason_codes": [
+              "string",
+              "string"
+            ],
+            "id": "string",
+            "name": "string",
+            "price_inr": 405,
+            "allergens": [
+              "string",
+              "string"
+            ],
+            "spice_level": "string",
+            "prep_minutes": 2895,
+            "available": false
+          }
+        ]
+      }
+order: 1000

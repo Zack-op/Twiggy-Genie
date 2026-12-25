@@ -57,6 +57,8 @@ The foundation migration revision is `5cc035b9ba81`, committed in `f79c8d6c30a1a
 
 The current shell resolved Python 3.13.3. Deployment compatibility has not been verified. The checklist has since been reconciled to this blueprint, including the Python version, table-phase dependencies, testing gates, and mandatory MCP/Genie/Evals/Ship scope.
 
+This paragraph records the repository at the time of the Phase 0 inspection. The Commerce REST API phases 1–9 have since been implemented in `backend/app`, with additive revisions through `6a7b8c9d0e12` and PostgreSQL-backed tests under `backend/tests`. Migration and integration checks use a separately named test database; this status does not claim that the developer's existing `twiggy` database has been upgraded or reseeded. MCP, Genie, Evals, and Ship remain later phases.
+
 ## 2. Confirmed competition contract
 
 ### 2.1 Evaluation token endpoint

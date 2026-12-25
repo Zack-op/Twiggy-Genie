@@ -1,0 +1,27 @@
+$kind: http-request
+description: Update the caller's own profile and invalidate version-bound previews.
+url: "{{baseUrl}}/api/me/profile"
+method: PUT
+headers:
+  Content-Type: application/json
+  Accept: application/json
+body:
+  type: json
+  content: |-
+    {
+      "city": "string",
+      "diet": "eggetarian",
+      "budget": 9011,
+      "allergens": [
+        "string",
+        "string"
+      ],
+      "address": "string"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Put My Profile.resources/examples
+order: 2000

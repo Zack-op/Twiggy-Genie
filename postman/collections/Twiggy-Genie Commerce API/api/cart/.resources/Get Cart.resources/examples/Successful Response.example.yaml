@@ -1,0 +1,56 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/api/cart"
+  method: GET
+  headers:
+    - key: Accept
+      value: application/json
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "restaurant_id": "string",
+        "restaurant_name": null,
+        "version": 1891,
+        "items": [
+          {
+            "id": "d9981497-884a-a7be-0db7-bea958e302dd",
+            "dish_id": "string",
+            "name": "string",
+            "unit_price_inr": 2041,
+            "quantity": 591,
+            "line_total_inr": 3826,
+            "food_classification": "string",
+            "allowed": true,
+            "reason_codes": [
+              "string",
+              "string"
+            ]
+          },
+          {
+            "id": "50447560-59b7-8423-a9a6-16a5d59d30a7",
+            "dish_id": "string",
+            "name": "string",
+            "unit_price_inr": 2300,
+            "quantity": 5685,
+            "line_total_inr": 4571,
+            "food_classification": "string",
+            "allowed": true,
+            "reason_codes": [
+              "string",
+              "string"
+            ]
+          }
+        ],
+        "total_inr": 3090,
+        "eta_minutes": 5512
+      }
+order: 1000

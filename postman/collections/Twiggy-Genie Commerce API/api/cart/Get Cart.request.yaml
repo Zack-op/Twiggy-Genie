@@ -1,0 +1,13 @@
+$kind: http-request
+description: Read the authenticated user's current cart and calculated total.
+url: "{{baseUrl}}/api/cart"
+method: GET
+headers:
+  Accept: application/json
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Get Cart.resources/examples
+order: 2000

@@ -1,0 +1,15 @@
+$kind: http-request
+description: Return a restaurant menu only when it belongs to the user's city.
+url: "{{baseUrl}}/api/restaurants/:restaurant_id/menu"
+method: GET
+headers:
+  Accept: application/json
+pathVariables:
+  restaurant_id: string
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Restaurant Menu.resources/examples
+order: 1000

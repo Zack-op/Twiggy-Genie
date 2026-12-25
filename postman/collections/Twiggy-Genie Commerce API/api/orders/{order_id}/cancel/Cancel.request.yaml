@@ -1,0 +1,15 @@
+$kind: http-request
+description: Cancel an owned order only while it remains PLACED or ACCEPTED.
+url: "{{baseUrl}}/api/orders/:order_id/cancel"
+method: POST
+headers:
+  Accept: application/json
+pathVariables:
+  order_id: 42cad793-7e55-244f-d396-f4c36b2c51b9
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Cancel.resources/examples
+order: 1000

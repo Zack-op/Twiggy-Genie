@@ -1,0 +1,15 @@
+$kind: http-request
+description: Return an owned order and its persisted status-event history.
+url: "{{baseUrl}}/api/orders/:order_id"
+method: GET
+headers:
+  Accept: application/json
+pathVariables:
+  order_id: 42cad793-7e55-244f-d396-f4c36b2c51b9
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"
+settings: {}
+examples: ./.resources/Order Details.resources/examples
+order: 2000
