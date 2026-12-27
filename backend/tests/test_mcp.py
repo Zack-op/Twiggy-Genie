@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 
 from app.core.clock import utc_now
 from app.main import create_app
-from app.models import AuthSession, Dish, Order, OrderPreview
+from app.models import AuthSession, Dish, Order, OrderPreview, Restaurant
 from app.services.identity import create_eval_identity, hash_token
 
 
@@ -75,12 +75,138 @@ async def test_mcp_discovery_search_menu_and_typed_outputs(session_factory, seed
         }
         assert "cuisine" in tools["search_restaurants"].input_schema["properties"]
         assert "quantity" in tools["add_to_cart"].input_schema["properties"]
+        assert {
+            "dish_id",
+            "quantity",
+            "mode",
+            "replace_dish_id",
+            "switch_restaurant",
+            "expected_cart_version",
+        } == set(tools["add_to_cart"].input_schema["properties"])
         assert "confirmation_id" in tools["place_order"].input_schema["properties"]
         assert all(
             "user_id" not in tool.input_schema["properties"]
             and "userId" not in tool.input_schema["properties"]
             for tool in tools.values()
         )
+
+
+@pytest.mark.anyio
+async def test_mcp_set_remove_stale_version_and_preview_invalidation(session_factory, seeded_menu) -> None:
+    """Use the extended tool for exact quantities/removal while stale previews fail closed."""
+    application = create_app(session_factory, start_lifecycle_worker=False)
+    token = _new_token(session_factory)
+    async with _mcp_client(application, token) as client:
+        initial = await client.call_tool("add_to_cart", {"dish_id": "test-dish", "quantity": 1})
+        first_version = initial.structured_content["version"]
+        set_two = await client.call_tool(
+            "add_to_cart", {"dish_id": "test-dish", "quantity": 2, "mode": "set", "expected_cart_version": first_version}
+        )
+        assert set_two.structured_content["items"][0]["quantity"] == 2
+        second_version = set_two.structured_content["version"]
+        stale = await client.call_tool(
+            "add_to_cart", {"dish_id": "test-dish", "quantity": 3, "mode": "set", "expected_cart_version": first_version}
+        )
+        _assert_tool_error(stale, "CART_VERSION_CONFLICT")
+        unchanged = await client.call_tool("view_cart", {})
+        assert unchanged.structured_content["version"] == second_version
+        assert unchanged.structured_content["items"][0]["quantity"] == 2
+
+        preview = await client.call_tool("preview_order", {"order_budget_inr": 10_000})
+        update = await client.call_tool(
+            "add_to_cart", {"dish_id": "test-dish", "quantity": 3, "mode": "set", "expected_cart_version": second_version}
+        )
+        assert update.structured_content["version"] == second_version + 1
+        stale_preview = await client.call_tool(
+            "place_order", {"confirmation_id": preview.structured_content["confirmation_id"], "acknowledge_high_value": True}
+        )
+        _assert_tool_error(stale_preview, "PREVIEW_STALE")
+
+        current_version = update.structured_content["version"]
+        removed = await client.call_tool(
+            "add_to_cart", {"dish_id": "test-dish", "quantity": 0, "mode": "set", "expected_cart_version": current_version}
+        )
+        assert removed.structured_content["items"] == []
+        assert removed.structured_content["restaurant_id"] is None
+        assert removed.structured_content["version"] == current_version + 1
+        invalid_add = await client.call_tool("add_to_cart", {"dish_id": "test-dish", "quantity": 0})
+        _assert_tool_error(invalid_add, "INVALID_QUANTITY")
+
+
+@pytest.mark.anyio
+async def test_mcp_replacement_and_restaurant_switch_are_atomic(session_factory, seeded_menu) -> None:
+    """Validate replacement and switch candidates before any cart/version change."""
+    from datetime import time
+    from decimal import Decimal
+
+    with session_factory.begin() as db:
+        db.add_all(
+            [
+                Dish(
+                    id="replacement-dish", restaurant_id="test-restaurant", name="Paneer rice",
+                    price_inr=600, veg=True, contains_egg=False, contains_meat_or_seafood=False,
+                    jain_friendly=True, spice_level="mild", allergens=[], prep_minutes=12, available=True,
+                ),
+                Restaurant(
+                    id="other-restaurant", name="Other Kitchen", city="Bengaluru", area="East",
+                    cuisines=["Indian"], rating=Decimal("4.4"), lat=12.98, lng=77.60,
+                    opens_at=time(0, 0), closes_at=time(23, 59), description="test fixture",
+                ),
+                Dish(
+                    id="other-dish", restaurant_id="other-restaurant", name="Rice plate",
+                    price_inr=700, veg=True, contains_egg=False, contains_meat_or_seafood=False,
+                    jain_friendly=True, spice_level="mild", allergens=[], prep_minutes=15, available=True,
+                ),
+            ]
+        )
+    application = create_app(session_factory, start_lifecycle_worker=False)
+    token = _new_token(session_factory)
+    async with _mcp_client(application, token) as client:
+        original = await client.call_tool("add_to_cart", {"dish_id": "test-dish", "quantity": 1})
+        original_version = original.structured_content["version"]
+        with session_factory.begin() as db:
+            db.get(Dish, "replacement-dish").available = False
+        failed_replacement = await client.call_tool(
+            "add_to_cart", {"dish_id": "replacement-dish", "quantity": 2, "replace_dish_id": "test-dish", "expected_cart_version": original_version}
+        )
+        _assert_tool_error(failed_replacement, "DISH_UNAVAILABLE")
+        unchanged = await client.call_tool("view_cart", {})
+        assert unchanged.structured_content["version"] == original_version
+        assert [item["dish_id"] for item in unchanged.structured_content["items"]] == ["test-dish"]
+
+        with session_factory.begin() as db:
+            db.get(Dish, "replacement-dish").available = True
+        replaced = await client.call_tool(
+            "add_to_cart", {"dish_id": "replacement-dish", "quantity": 2, "replace_dish_id": "test-dish", "expected_cart_version": original_version}
+        )
+        assert replaced.structured_content["version"] == original_version + 1
+        assert [(item["dish_id"], item["quantity"]) for item in replaced.structured_content["items"]] == [("replacement-dish", 2)]
+
+        replacement_version = replaced.structured_content["version"]
+        with session_factory.begin() as db:
+            db.get(Dish, "other-dish").available = False
+        unavailable_switch = await client.call_tool(
+            "add_to_cart", {"dish_id": "other-dish", "quantity": 1, "switch_restaurant": True, "expected_cart_version": replacement_version}
+        )
+        _assert_tool_error(unavailable_switch, "DISH_UNAVAILABLE")
+        unchanged_after_unavailable_switch = await client.call_tool("view_cart", {})
+        assert unchanged_after_unavailable_switch.structured_content["version"] == replacement_version
+        assert [(item["dish_id"], item["quantity"]) for item in unchanged_after_unavailable_switch.structured_content["items"]] == [("replacement-dish", 2)]
+
+        with session_factory.begin() as db:
+            db.get(Dish, "other-dish").available = True
+        stale_switch = await client.call_tool(
+            "add_to_cart", {"dish_id": "other-dish", "quantity": 1, "switch_restaurant": True, "expected_cart_version": original_version}
+        )
+        _assert_tool_error(stale_switch, "CART_VERSION_CONFLICT")
+        failed_switch = await client.call_tool(
+            "add_to_cart", {"dish_id": "other-dish", "quantity": 1, "switch_restaurant": True, "expected_cart_version": replacement_version}
+        )
+        assert failed_switch.is_error is False
+        switched = failed_switch.structured_content
+        assert switched["restaurant_id"] == "other-restaurant"
+        assert switched["version"] == replacement_version + 1
+        assert [(item["dish_id"], item["quantity"]) for item in switched["items"]] == [("other-dish", 1)]
 
         search = await client.call_tool("search_restaurants", {"cuisine": "indian"})
         assert search.is_error is False

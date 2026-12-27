@@ -26,7 +26,7 @@ from app.schemas.commerce import (
     RestaurantSummary,
 )
 from app.schemas.common import ErrorResponse
-from app.services.carts import add_cart_item, read_cart
+from app.services.carts import mutate_cart_item, read_cart
 from app.services.catalog import get_menu as get_menu_service
 from app.services.catalog import search_restaurants as search_restaurants_service
 from app.services.orders import cancel_order as cancel_order_service
@@ -213,13 +213,26 @@ def create_mcp_server(
     def add_to_cart(
         ctx: Context,
         dish_id: Annotated[str, Field(min_length=1, max_length=32)],
-        quantity: Annotated[StrictInt, Field(gt=0)],
+        quantity: Annotated[StrictInt, Field(ge=0)],
+        mode: Literal["add", "set"] = "add",
+        replace_dish_id: Annotated[str | None, Field(max_length=32)] = None,
+        switch_restaurant: bool = False,
+        expected_cart_version: Annotated[StrictInt | None, Field(ge=0)] = None,
     ) -> CartResponse:
-        """Add a safe available dish; prices, ownership, restaurant and ETA come from PostgreSQL."""
+        """Apply one validated add, exact quantity change, replacement, or approved cart switch."""
         return _run_as_user(
             ctx,
             session_factory,
-            lambda db, user_id: add_cart_item(db, user_id, dish_id, quantity),
+            lambda db, user_id: mutate_cart_item(
+                db,
+                user_id,
+                dish_id,
+                quantity,
+                mode=mode,
+                replace_dish_id=replace_dish_id,
+                switch_restaurant=switch_restaurant,
+                expected_cart_version=expected_cart_version,
+            ),
         )
 
     @server.tool()

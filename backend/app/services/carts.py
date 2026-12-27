@@ -115,11 +115,17 @@ def add_cart_item(
     *,
     now: datetime | None = None,
 ) -> CartResponse:
-    """Add only a safe, available dish from an open single-cart restaurant."""
-    if quantity < 1:
-        raise AppError(422, "INVALID_QUANTITY", "Quantity must be a positive whole number.")
-    cart = _load_locked_cart(db, user_id)
-    profile = _profile(db, user_id, lock=True)
+    """Preserve the original additive cart operation through the shared mutation service."""
+    return mutate_cart_item(db, user_id, dish_id, quantity, now=now)
+
+
+def _validated_dish(
+    db: Session,
+    profile: UserProfile,
+    dish_id: str,
+    now: datetime,
+) -> tuple[Dish, Restaurant]:
+    """Validate a positive cart mutation without changing any persisted cart rows."""
     dish = db.scalar(select(Dish).where(Dish.id == dish_id))
     if dish is None:
         raise AppError(404, "DISH_NOT_FOUND", "The requested dish was not found.")
@@ -131,20 +137,107 @@ def add_cart_item(
         raise AppError(404, "RESTAURANT_NOT_FOUND", "The restaurant for this dish was not found.")
     if restaurant.city != profile.city.name:
         raise AppError(404, "DISH_NOT_FOUND", "The requested dish was not found in your city.")
-    if cart.restaurant_id is not None and cart.restaurant_id != restaurant.id:
-        raise AppError(
-            409,
-            "CART_RESTAURANT_MISMATCH",
-            "Your cart contains another restaurant's dishes; remove them before adding this dish.",
-        )
-    if not is_restaurant_open(restaurant.opens_at, restaurant.closes_at, now or utc_now()):
+    if not is_restaurant_open(restaurant.opens_at, restaurant.closes_at, now):
         raise AppError(409, "RESTAURANT_CLOSED", "This restaurant is closed; try again when it opens.")
-    existing = next((item for item in cart.items if item.dish_id == dish.id), None)
-    if existing is not None:
-        existing.quantity += quantity
+    return dish, restaurant
+
+
+def mutate_cart_item(
+    db: Session,
+    user_id: UUID,
+    dish_id: str | None,
+    quantity: int,
+    *,
+    mode: str = "add",
+    replace_dish_id: str | None = None,
+    switch_restaurant: bool = False,
+    expected_cart_version: int | None = None,
+    now: datetime | None = None,
+    item_id: UUID | None = None,
+) -> CartResponse:
+    """Apply one validated, versioned cart add, set/remove, replacement, or switch."""
+    if mode not in {"add", "set"}:
+        raise AppError(422, "INVALID_CART_MUTATION", "Cart mode must be add or set.")
+    if quantity < 0 or (mode == "add" and quantity == 0):
+        raise AppError(422, "INVALID_QUANTITY", "Adds require a positive quantity; set mode accepts zero only to remove.")
+    if item_id is not None and (mode != "set" or dish_id is not None):
+        raise AppError(422, "INVALID_CART_MUTATION", "An internal cart item ID can be used only for a set operation.")
+    if mode == "set" and (switch_restaurant or replace_dish_id is not None):
+        raise AppError(422, "INVALID_CART_MUTATION", "Set mode cannot replace or switch restaurants.")
+    if switch_restaurant and (mode != "add" or replace_dish_id is not None or expected_cart_version is None):
+        raise AppError(422, "INVALID_CART_MUTATION", "A restaurant switch requires add mode, no replacement item, and an expected cart version.")
+    if replace_dish_id is not None and mode != "add":
+        raise AppError(422, "INVALID_CART_MUTATION", "Dish replacement requires add mode.")
+    if mode == "add" and dish_id is None:
+        raise AppError(422, "INVALID_CART_MUTATION", "Add mode requires a dish ID.")
+    if mode == "set" and dish_id is None and item_id is None:
+        raise AppError(422, "INVALID_CART_MUTATION", "Set mode requires an existing dish or cart item ID.")
+
+    cart = _load_locked_cart(db, user_id)
+    profile = _profile(db, user_id, lock=True)
+    if expected_cart_version is not None and expected_cart_version != cart.version:
+        raise AppError(409, "CART_VERSION_CONFLICT", "The cart changed; refresh it before applying this change.")
+
+    existing_item: CartItem | None = None
+    if item_id is not None:
+        existing_item = next((row for row in cart.items if row.id == item_id), None)
+        if existing_item is None:
+            raise AppError(404, "CART_ITEM_NOT_FOUND", "The cart item was not found.")
+        dish_id = existing_item.dish_id
+
+    if mode == "set":
+        existing_item = existing_item or next((row for row in cart.items if row.dish_id == dish_id), None)
+        if existing_item is None:
+            raise AppError(404, "CART_ITEM_NOT_FOUND", "The cart item was not found.")
+        if quantity == 0:
+            cart.items.remove(existing_item)
+            if not cart.items:
+                cart.restaurant_id = None
+        else:
+            _validated_dish(db, profile, existing_item.dish_id, now or utc_now())
+            existing_item.quantity = quantity
     else:
-        cart.items.append(CartItem(id=uuid4(), dish_id=dish.id, quantity=quantity))
-    cart.restaurant_id = restaurant.id
+        assert dish_id is not None
+        dish, restaurant = _validated_dish(db, profile, dish_id, now or utc_now())
+        if switch_restaurant:
+            cart.items.clear()
+            cart.restaurant_id = restaurant.id
+            cart.items.append(CartItem(id=uuid4(), dish_id=dish.id, quantity=quantity))
+        elif replace_dish_id is not None:
+            if replace_dish_id == dish.id:
+                raise AppError(422, "INVALID_CART_MUTATION", "The replacement dish must differ from the current dish.")
+            old_item = next((row for row in cart.items if row.dish_id == replace_dish_id), None)
+            if old_item is None:
+                raise AppError(404, "CART_ITEM_NOT_FOUND", "The dish to replace was not found in the cart.")
+            if cart.restaurant_id is not None and cart.restaurant_id != restaurant.id:
+                raise AppError(
+                    409,
+                    "CART_RESTAURANT_MISMATCH",
+                    f"Ask the customer before replacing the cart. Requested restaurant: {restaurant.name}",
+                )
+            new_item = next((row for row in cart.items if row.dish_id == dish.id), None)
+            if new_item is None:
+                old_item.dish = dish
+                old_item.dish_id = dish.id
+                old_item.quantity = quantity
+            else:
+                new_item.quantity = quantity
+                cart.items.remove(old_item)
+            cart.restaurant_id = restaurant.id
+        else:
+            if cart.restaurant_id is not None and cart.restaurant_id != restaurant.id:
+                raise AppError(
+                    409,
+                    "CART_RESTAURANT_MISMATCH",
+                    f"Ask the customer before replacing the cart. Requested restaurant: {restaurant.name}",
+                )
+            existing_item = next((row for row in cart.items if row.dish_id == dish.id), None)
+            if existing_item is not None:
+                existing_item.quantity += quantity
+            else:
+                cart.items.append(CartItem(id=uuid4(), dish_id=dish.id, quantity=quantity))
+            cart.restaurant_id = restaurant.id
+
     cart.version += 1
     db.flush()
     return _cart_response(db, cart, profile)
@@ -156,33 +249,10 @@ def update_cart_item(
     item_id: UUID,
     quantity: int,
 ) -> CartResponse:
-    """Change quantity only for an owned line that still passes food-safety checks."""
-    if quantity < 1:
-        raise AppError(422, "INVALID_QUANTITY", "Quantity must be a positive whole number.")
-    cart = _load_locked_cart(db, user_id)
-    profile = _profile(db, user_id, lock=True)
-    item = next((row for row in cart.items if row.id == item_id), None)
-    if item is None:
-        raise AppError(404, "CART_ITEM_NOT_FOUND", "The cart item was not found.")
-    safety = evaluate_dish(profile, item.dish)
-    if not safety.allowed:
-        _reject_unsafe(safety.reason_codes)
-    item.quantity = quantity
-    cart.version += 1
-    db.flush()
-    return _cart_response(db, cart, profile)
+    """Keep the legacy REST update operation on the shared mutation service."""
+    return mutate_cart_item(db, user_id, None, quantity, mode="set", item_id=item_id)
 
 
 def delete_cart_item(db: Session, user_id: UUID, item_id: UUID) -> CartResponse:
-    """Remove one owned cart line and clear restaurant identity when the cart empties."""
-    cart = _load_locked_cart(db, user_id)
-    profile = _profile(db, user_id, lock=True)
-    item = next((row for row in cart.items if row.id == item_id), None)
-    if item is None:
-        raise AppError(404, "CART_ITEM_NOT_FOUND", "The cart item was not found.")
-    cart.items.remove(item)
-    if not cart.items:
-        cart.restaurant_id = None
-    cart.version += 1
-    db.flush()
-    return _cart_response(db, cart, profile)
+    """Keep the legacy REST delete operation on the shared mutation service."""
+    return mutate_cart_item(db, user_id, None, 0, mode="set", item_id=item_id)

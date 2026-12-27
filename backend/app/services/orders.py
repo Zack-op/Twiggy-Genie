@@ -11,6 +11,7 @@ from app.core.errors import AppError
 from app.models import (
     Cart,
     CartItem,
+    City,
     Order,
     OrderEvent,
     OrderItem,
@@ -201,6 +202,41 @@ def _item_snapshot_matches(item: CartItem, snapshot: PreviewItem, profile: UserP
     )
 
 
+def _order_eta_minutes(db: Session, orders: list[Order]) -> dict[UUID, int | None]:
+    """Calculate saved-order ETAs in one query from city, restaurant, and preview snapshots."""
+    if not orders:
+        return {}
+    expected_items = {order.id: len(order.items) for order in orders}
+    rows = db.execute(
+        select(
+            Order.id,
+            City.lat,
+            City.lng,
+            Restaurant.lat,
+            Restaurant.lng,
+            func.max(PreviewItem.prep_minutes),
+            func.count(PreviewItem.id),
+        )
+        .select_from(Order)
+        .outerjoin(City, City.name == Order.city_name)
+        .outerjoin(Restaurant, Restaurant.id == Order.restaurant_id)
+        .outerjoin(PreviewItem, PreviewItem.preview_id == Order.preview_id)
+        .where(Order.id.in_(expected_items))
+        .group_by(Order.id, City.lat, City.lng, Restaurant.lat, Restaurant.lng)
+    )
+    estimates: dict[UUID, int | None] = {}
+    for order_id, city_lat, city_lng, restaurant_lat, restaurant_lng, prep_minutes, preview_item_count in rows:
+        if (
+            None in (city_lat, city_lng, restaurant_lat, restaurant_lng, prep_minutes)
+            or preview_item_count != expected_items[order_id]
+        ):
+            estimates[order_id] = None
+            continue
+        distance = haversine_distance_km(city_lat, city_lng, restaurant_lat, restaurant_lng)
+        estimates[order_id] = travel_minutes(distance) + prep_minutes
+    return estimates
+
+
 def place_order(
     db: Session,
     user_id: UUID,
@@ -298,11 +334,12 @@ def place_order(
     cart.restaurant_id = None
     cart.version += 1
     db.flush()
-    return _order_response(order)
+    eta_minutes = _order_eta_minutes(db, [order]).get(order.id)
+    return _order_response(order, eta_minutes)
 
 
-def _order_response(order: Order) -> OrderResponse:
-    """Serialize order snapshots and lifecycle events into the public contract."""
+def _order_response(order: Order, eta_minutes: int | None) -> OrderResponse:
+    """Serialize order snapshots, authoritative ETA, and lifecycle events."""
     return OrderResponse(
         id=order.id,
         status=order.status,
@@ -313,12 +350,14 @@ def _order_response(order: Order) -> OrderResponse:
         address=order.address,
         placed_at=order.placed_at,
         next_transition_at=order.next_transition_at,
+        eta_minutes=eta_minutes,
         items=[
             OrderItemResponse(
                 dish_id=item.dish_id,
                 name=item.name,
                 unit_price_inr=item.unit_price_inr,
                 quantity=item.quantity,
+                line_total_inr=item.quantity * item.unit_price_inr,
                 food_classification=item.food_classification,
                 contains_egg=item.contains_egg,
                 allergens=item.allergens,
@@ -348,7 +387,10 @@ def list_orders(db: Session, user_id: UUID) -> OrderListResponse:
         .order_by(Order.placed_at.desc())
         .limit(100)
     ).all()
-    return OrderListResponse(orders=[_order_response(order) for order in orders])
+    eta_by_id = _order_eta_minutes(db, orders)
+    return OrderListResponse(
+        orders=[_order_response(order, eta_by_id.get(order.id)) for order in orders]
+    )
 
 
 def get_order(db: Session, user_id: UUID, order_id: UUID) -> OrderResponse:
@@ -360,7 +402,8 @@ def get_order(db: Session, user_id: UUID, order_id: UUID) -> OrderResponse:
     )
     if order is None:
         raise AppError(404, "ORDER_NOT_FOUND", "The order was not found.")
-    return _order_response(order)
+    eta_minutes = _order_eta_minutes(db, [order]).get(order.id)
+    return _order_response(order, eta_minutes)
 
 
 def cancel_order(db: Session, user_id: UUID, order_id: UUID, *, now: datetime | None = None) -> OrderResponse:
@@ -391,7 +434,8 @@ def cancel_order(db: Session, user_id: UUID, order_id: UUID, *, now: datetime | 
     )
     order.events.append(event)
     db.flush()
-    return _order_response(order)
+    eta_minutes = _order_eta_minutes(db, [order]).get(order.id)
+    return _order_response(order, eta_minutes)
 
 
 def process_due_orders(

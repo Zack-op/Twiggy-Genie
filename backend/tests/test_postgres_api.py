@@ -905,14 +905,19 @@ def test_preview_high_value_ack_single_use_and_cart_clear(
     assert placed.status_code == 201
     assert placed.json()["status"] == "PLACED"
     assert [event["to_status"] for event in placed.json()["events"]] == ["PLACED"]
+    assert placed.json()["items"][0]["line_total_inr"] == 2001
+    assert placed.json()["eta_minutes"] == preview.json()["eta_minutes"] == 10
     with session_factory.begin() as db:
         dish = db.get(Dish, "test-dish")
         dish.name = "Changed after placement"
         dish.price_inr = 100
+        dish.prep_minutes = 45
     saved_order = api_client.get(f"/api/orders/{placed.json()['id']}", headers=headers)
     assert saved_order.status_code == 200
     assert saved_order.json()["items"][0]["name"] == "Vegetable bowl"
     assert saved_order.json()["items"][0]["unit_price_inr"] == 2001
+    assert saved_order.json()["items"][0]["line_total_inr"] == 2001
+    assert saved_order.json()["eta_minutes"] == 10
     replay = api_client.post(
         "/api/orders",
         headers=headers,
@@ -921,6 +926,68 @@ def test_preview_high_value_ack_single_use_and_cart_clear(
     assert replay.status_code == 409
     assert replay.json()["code"] == "CONFIRMATION_USED"
     assert api_client.get("/api/cart", headers=headers).json()["total_inr"] == 0
+
+
+def test_order_line_totals_use_saved_unit_prices_for_multiple_items(
+    api_client, seeded_menu, session_factory
+) -> None:
+    """Keep placement and tracking line totals tied to the immutable order snapshot."""
+    with session_factory.begin() as db:
+        db.add(
+            Dish(
+                id="test-dish-two",
+                restaurant_id="test-restaurant",
+                name="Paneer rice",
+                price_inr=500,
+                veg=True,
+                contains_egg=False,
+                contains_meat_or_seafood=False,
+                jain_friendly=True,
+                spice_level="mild",
+                allergens=[],
+                prep_minutes=12,
+                available=True,
+            )
+        )
+
+    headers = {"Authorization": f"Bearer {_token(api_client, budget=10_000)}"}
+    first = api_client.post(
+        "/api/cart/items", headers=headers, json={"dish_id": "test-dish", "quantity": 2}
+    )
+    second = api_client.post(
+        "/api/cart/items", headers=headers, json={"dish_id": "test-dish-two", "quantity": 3}
+    )
+    assert first.status_code == second.status_code == 200
+    preview = api_client.post("/api/orders/preview", headers=headers, json={})
+    assert preview.status_code == 200
+    placed = api_client.post(
+        "/api/orders",
+        headers=headers,
+        json={"confirmation_id": preview.json()["confirmation_id"], "acknowledge_high_value": True},
+    )
+    assert placed.status_code == 201
+    assert placed.json()["total_inr"] == 5502
+    assert placed.json()["eta_minutes"] == preview.json()["eta_minutes"] == 12
+    expected = {"test-dish": (2, 2001, 4002), "test-dish-two": (3, 500, 1500)}
+    placed_items = {item["dish_id"]: item for item in placed.json()["items"]}
+    for dish_id, (quantity, unit_price, line_total) in expected.items():
+        assert (
+            placed_items[dish_id]["quantity"],
+            placed_items[dish_id]["unit_price_inr"],
+            placed_items[dish_id]["line_total_inr"],
+        ) == (quantity, unit_price, line_total)
+
+    with session_factory.begin() as db:
+        db.get(Dish, "test-dish").price_inr = 100
+        db.get(Dish, "test-dish-two").price_inr = 100
+    tracked = api_client.get(f"/api/orders/{placed.json()['id']}", headers=headers)
+    assert tracked.status_code == 200
+    tracked_items = {item["dish_id"]: item for item in tracked.json()["items"]}
+    assert {dish_id: item["line_total_inr"] for dish_id, item in tracked_items.items()} == {
+        "test-dish": 4002,
+        "test-dish-two": 1500,
+    }
+    assert tracked.json()["eta_minutes"] == 12
 
 
 def test_preview_rejects_foreign_price_and_availability_changes(

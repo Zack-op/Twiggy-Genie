@@ -141,6 +141,7 @@ class OrderItemResponse(BaseModel):
     name: str
     unit_price_inr: int
     quantity: int
+    line_total_inr: int
     food_classification: str
     contains_egg: bool
     allergens: list[str] | None
@@ -169,6 +170,7 @@ class OrderResponse(BaseModel):
     address: str | None
     placed_at: datetime
     next_transition_at: datetime | None
+    eta_minutes: int | None
     items: list[OrderItemResponse]
     events: list[OrderEventResponse]
 

@@ -1,6 +1,6 @@
 # Twiggy-Genie
 
-Twiggy-Genie is a Python 3.13 FastAPI project backed by PostgreSQL 17. The current implementation includes the restaurant and dish foundation, the Commerce REST API through order lifecycle, and the authenticated Streamable HTTP MCP adapter (Blueprint phases 1–10). Genie, the evaluation runner, and deployment work remain later phases.
+Twiggy-Genie is a Python 3.13 FastAPI project backed by PostgreSQL 17. It includes the restaurant and dish foundation, Commerce REST API, authenticated Streamable HTTP MCP adapter, and the chat-first Genie web application. Live Genie model responses require server-side Groq Free configuration and available quota; no deployment is claimed.
 
 ## Local setup
 
@@ -117,3 +117,50 @@ python -m pytest
 ```
 
 For PostgreSQL migration checks, set `DATABASE_URL` to the same dedicated test database before running `python -m alembic upgrade head` and `python -m alembic check`. The integration suite covers API contracts, safety refusals, ownership, confirmation replay and concurrency, cart behavior, lifecycle catch-up, and authenticated Streamable HTTP MCP calls.
+
+## Genie local application
+
+The Genie frontend uses Next.js 16, React, and TypeScript. Its primary experience is a conversational assistant, not a restaurant catalogue storefront. The browser sends chat turns to the same-origin Next.js server. That server calls GroqCloud's OpenAI-compatible Responses API and the authenticated Twiggy MCP endpoint; only profile reads and updates use the existing authenticated REST profile endpoint. Commerce calls continue to use the eight tools discovered from Twiggy MCP.
+
+From the repository root, start PostgreSQL if needed, confirm the database is already migrated to the current Alembic head, and run:
+
+```powershell
+.\run-genie.ps1
+```
+
+The launcher checks Node, the lockfile, PostgreSQL reachability, and the applied migration. It starts the existing `db` Compose service when PostgreSQL is down, then starts FastAPI and Next.js only when their local ports are free. It never migrates or seeds. Press Ctrl+C to stop only the FastAPI and Next.js processes that this launcher started; the existing PostgreSQL container and data volume are left running. Use `.\run-genie.ps1 -NoBrowser` from the repository root to skip opening a browser.
+
+To install frontend dependencies explicitly, run `npm ci` from `frontend/`. The lockfile is `frontend/package-lock.json`. The approved Node range is `^22.13.0 || >=24.0.0`; Node 24.16.0 was used for implementation checks.
+
+### Genie environment configuration
+
+The frontend environment template is `frontend/.env.example`. Configure these values in the Next.js server process or a private frontend-local environment file; the backend root `.env` is not automatically loaded by Next.js. Keep the Groq account on its Free tier and do not enable paid billing. Free quota is limited and may change; the application does not enable paid billing, retry requests, or fall back to another model or provider. A quota/rate-limit response is shown to the user and inference stops for that request. Account tier and billing are managed outside this application and cannot be verified or changed by it.
+
+| Variable | Use | Secret? |
+| --- | --- | --- |
+| `GROQ_API_KEY` | Server-only GroqCloud API key. Required for live model responses. | Yes; set in the Next.js server process or deployment secret store, never in `NEXT_PUBLIC_*`. |
+| `GROQ_MODEL` | Required model: `openai/gpt-oss-120b`. | No. |
+| `GROQ_BASE_URL` | OpenAI-compatible Groq endpoint: `https://api.groq.com/openai/v1`. | No. |
+| `TWIGGY_API_BASE_URL` | Commerce API origin used by the Next.js server; defaults to `http://127.0.0.1:8000`. Its MCP URL is this origin plus `/mcp`. | No; do not include credentials. |
+| `DATABASE_URL` | Existing backend PostgreSQL connection, read by FastAPI/Alembic configuration. | Yes; keep it in the private root `.env` or deployment secret store. |
+| `MCP_ALLOWED_HOSTS` | Exact backend request host values accepted by MCP. Keep DNS-rebinding checks enabled. | No. |
+| `MCP_ALLOWED_ORIGINS` | Exact browser origins allowed to connect to MCP. For local Genie, use the actual origin `http://127.0.0.1:3000` if direct browser access is needed. | No. |
+
+The browser keeps the opaque bearer token in `sessionStorage` for the current tab session. It sends the token to same-origin Next.js routes. The server forwards it only to the authenticated profile endpoint or MCP transport; Groq receives neither the bearer token nor credentials for Twiggy. Configure `GROQ_API_KEY` through the Next.js server process or deployment platform's secret manager. Never use a `NEXT_PUBLIC_` prefix or print the key. Genie sends the full server-held conversation history on each stateless Responses request and uses medium reasoning; internal reasoning output is not streamed to the browser. The OpenAI TypeScript SDK remains the HTTP client, configured with Groq's base URL.
+
+Groq documents the Responses API as beta and documents `stream: true`, function calling, and the selected GPT-OSS 120B model. Groq does not support `previous_response_id` or `store`; Genie does not send either field. Live endpoint compatibility has not been smoke-tested because no live Groq request was authorized. Text chat is implemented now; voice is a separate free-only follow-up and Genie does not claim Hinglish speech output.
+
+Production deployments must serve the Next.js app and keep its server-side MCP connection able to reach the configured Commerce API URL. Reverse proxies must stream `text/event-stream` responses without buffering or caching and allow enough time for model/tool calls. Configure exact `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS`; do not disable host/origin validation or use public wildcards. No deployment has been performed or verified.
+
+Conversation/turn retry protection and pending previews are held in bounded per-process memory and bound to the authenticated token digest. A deployment must route a user's requests to one Genie process for the conversation lifetime; horizontal multi-replica failover requires a shared-state design before it is enabled. A restart or lost conversation fails closed and requires a fresh preview.
+
+The current MCP contract supports `add_to_cart` and `view_cart` but does not expose line-item quantity update or removal tools. Genie therefore shows authoritative cart quantities and totals and can add through the available tool; it does not fabricate decrement/remove controls. A small MCP contract addition is needed for those cart edits.
+
+Run frontend checks from `frontend/`:
+
+```powershell
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
