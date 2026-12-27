@@ -10,6 +10,28 @@ import { formatOrderLineTotal, matchingPlacedPreviewDetails, orderEtaDisplay } f
 
 interface ChatMessage { id: string; role: "user" | "assistant"; text: string; }
 interface ToolActivity { id: string; name: string; status: "running" | "complete" | "refused"; detail?: string; }
+interface SpeechRecognitionAlternativeLike { transcript: string; }
+interface SpeechRecognitionResultLike extends ArrayLike<SpeechRecognitionAlternativeLike> { readonly isFinal: boolean; }
+interface SpeechRecognitionEventLike { readonly resultIndex: number; readonly results: ArrayLike<SpeechRecognitionResultLike>; }
+interface SpeechRecognitionErrorLike { readonly error: string; }
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onstart: (() => void) | null;
+  onspeechend: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorLike) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+type SpeechRecognitionConstructorLike = new () => SpeechRecognitionLike;
+type SpeechRecognitionWindow = Window & {
+  SpeechRecognition?: SpeechRecognitionConstructorLike;
+  webkitSpeechRecognition?: SpeechRecognitionConstructorLike;
+};
 
 const money = (value: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(value);
 
@@ -73,11 +95,159 @@ export function ChatWorkspace() {
   const [streamError, setStreamError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [speechLanguage, setSpeechLanguage] = useState("en-IN");
+  const [speechListening, setSpeechListening] = useState(false);
+  const [speechStatus, setSpeechStatus] = useState<string | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [providerStatus, setProviderStatus] = useState<"ready" | "missing" | "invalid" | null>(null);
   const [conversationId, setConversationId] = useState<string | undefined>();
   const bottomRef = useRef<HTMLDivElement>(null);
   const sendingRef = useRef(false);
+  const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const wantsSpeechListeningRef = useRef(false);
+  const speechRestartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startSpeechSessionRef = useRef<(language: string) => void>(() => {});
+
+  useEffect(() => () => {
+    wantsSpeechListeningRef.current = false;
+    if (speechRestartTimerRef.current) clearTimeout(speechRestartTimerRef.current);
+    const recognition = speechRecognitionRef.current;
+    speechRecognitionRef.current = null;
+    recognition?.abort();
+  }, []);
+
+  const stopSpeechForSend = () => {
+    wantsSpeechListeningRef.current = false;
+    if (speechRestartTimerRef.current) clearTimeout(speechRestartTimerRef.current);
+    speechRestartTimerRef.current = null;
+    const recognition = speechRecognitionRef.current;
+    speechRecognitionRef.current = null;
+    setSpeechListening(false);
+    setSpeechStatus(null);
+    recognition?.abort();
+  };
+
+  startSpeechSessionRef.current = (language) => {
+    if (!wantsSpeechListeningRef.current || speechRecognitionRef.current) return;
+    const Recognition = (window as SpeechRecognitionWindow).SpeechRecognition
+      || (window as SpeechRecognitionWindow).webkitSpeechRecognition;
+    if (!Recognition) {
+      wantsSpeechListeningRef.current = false;
+      setSpeechStatus("Speech input is not supported in this browser.");
+      return;
+    }
+
+    const recognition = new Recognition();
+    recognition.lang = language;
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    speechRecognitionRef.current = recognition;
+    const interimByIndex = new Map<number, string>();
+    const finalIndexes = new Set<number>();
+    let noSpeechDetected = false;
+    const appendTranscript = (transcript: string) => {
+      const cleanTranscript = transcript.trim();
+      if (cleanTranscript) setDraft((current) => current.trimEnd() ? `${current.trimEnd()} ${cleanTranscript}` : cleanTranscript);
+    };
+    recognition.onstart = () => {
+      if (speechRecognitionRef.current !== recognition) return;
+      setSpeechListening(true);
+      setSpeechStatus("Listening…");
+    };
+    recognition.onspeechend = () => {
+      if (speechRecognitionRef.current === recognition) setSpeechStatus("Processing…");
+    };
+    recognition.onresult = (event) => {
+      if (speechRecognitionRef.current !== recognition) return;
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index];
+        const transcript = result?.[0]?.transcript.trim();
+        if (!transcript) continue;
+        if (result.isFinal) {
+          if (!finalIndexes.has(index)) appendTranscript(transcript);
+          finalIndexes.add(index);
+          interimByIndex.delete(index);
+        } else if (!finalIndexes.has(index)) {
+          interimByIndex.set(index, transcript);
+        }
+      }
+      const interim = [...interimByIndex.entries()].sort(([left], [right]) => left - right).map(([, text]) => text).join(" ");
+      setSpeechStatus(interim ? `Listening… ${interim}` : "Listening…");
+    };
+    recognition.onerror = (event) => {
+      if (speechRecognitionRef.current !== recognition) return;
+      if (event.error === "aborted") {
+        wantsSpeechListeningRef.current = false;
+        setSpeechListening(false);
+        return;
+      }
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        wantsSpeechListeningRef.current = false;
+        setSpeechListening(false);
+        setSpeechStatus("Microphone permission is blocked. Allow microphone access in your browser settings.");
+      } else if (event.error === "no-speech") {
+        noSpeechDetected = true;
+        setSpeechStatus("No speech detected yet. Still listening…");
+      } else {
+        wantsSpeechListeningRef.current = false;
+        setSpeechListening(false);
+        setSpeechStatus("Speech input failed. Please try again.");
+      }
+    };
+    recognition.onend = () => {
+      if (speechRecognitionRef.current !== recognition) return;
+      const unfinished = [...interimByIndex.entries()]
+        .filter(([index]) => !finalIndexes.has(index))
+        .sort(([left], [right]) => left - right)
+        .map(([, text]) => text)
+        .join(" ");
+      appendTranscript(unfinished);
+      interimByIndex.clear();
+      speechRecognitionRef.current = null;
+      if (wantsSpeechListeningRef.current) {
+        setSpeechListening(true);
+        setSpeechStatus(noSpeechDetected ? "No speech detected yet. Still listening…" : "Listening…");
+        if (speechRestartTimerRef.current) clearTimeout(speechRestartTimerRef.current);
+        speechRestartTimerRef.current = setTimeout(() => {
+          speechRestartTimerRef.current = null;
+          if (wantsSpeechListeningRef.current && !speechRecognitionRef.current) startSpeechSessionRef.current(language);
+        }, 150);
+      } else {
+        setSpeechListening(false);
+        setSpeechStatus((current) => current === "Listening…" ? null : current);
+      }
+    };
+    try {
+      recognition.start();
+    } catch {
+      if (speechRecognitionRef.current === recognition) speechRecognitionRef.current = null;
+      wantsSpeechListeningRef.current = false;
+      setSpeechListening(false);
+      setSpeechStatus("Speech input failed to start. Please try again.");
+    }
+  };
+
+  const toggleSpeechInput = () => {
+    if (wantsSpeechListeningRef.current) {
+      wantsSpeechListeningRef.current = false;
+      if (speechRestartTimerRef.current) clearTimeout(speechRestartTimerRef.current);
+      speechRestartTimerRef.current = null;
+      const activeRecognition = speechRecognitionRef.current;
+      if (activeRecognition) {
+        setSpeechStatus("Processing…");
+        activeRecognition.stop();
+      } else {
+        setSpeechListening(false);
+        setSpeechStatus(null);
+      }
+      return;
+    }
+
+    wantsSpeechListeningRef.current = true;
+    setSpeechStatus(null);
+    startSpeechSessionRef.current(speechLanguage);
+  };
+
   const refreshCart = useCallback(async () => {
     if (!token) return;
     setCartLoading(true); setCartError(null);
@@ -112,6 +282,7 @@ export function ChatWorkspace() {
   const submitMessage = async (rawMessage: string, clearDraft = false) => {
     const message = rawMessage.trim();
     if (!token || !message || sendingRef.current) return;
+    stopSpeechForSend();
     sendingRef.current = true;
     const userId = crypto.randomUUID();
     const assistantId = crypto.randomUUID();
@@ -187,7 +358,9 @@ export function ChatWorkspace() {
       <form className="composer" onSubmit={send}>
         <label className="sr-only" htmlFor="genie-message">Message Genie</label>
         <textarea id="genie-message" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Tell Genie what you’re craving…" rows={2} maxLength={2000} disabled={sending} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-        <div className="composer-footer"><span>Genie checks food safety and prices with Twiggy.</span><button className="send-button" type="submit" disabled={sending || !draft.trim()}>{sending ? <span className="spinner" /> : "Send ↗"}</button></div>
+        {speechStatus && <p className="speech-status" role="status" aria-live="polite">{speechStatus}</p>}
+        <p className="speech-hint">Hindi may appear in Devanagari. Mixed Hindi-English accuracy depends on your browser.</p>
+        <div className="composer-footer"><span>Genie checks food safety and prices with Twiggy.</span><div className="speech-controls"><label className="sr-only" htmlFor="speech-language">Voice input language</label><select id="speech-language" value={speechLanguage} onChange={(event) => setSpeechLanguage(event.target.value)} disabled={speechListening}><option value="en-IN">English (India)</option><option value="hi-IN">Hindi (India)</option></select><button className="speech-button" type="button" aria-label={speechListening ? "Stop voice input" : "Start voice input"} onClick={toggleSpeechInput} disabled={sending}>{speechListening ? "■" : "🎙"}</button></div><button className="send-button" type="submit" disabled={sending || !draft.trim()}>{sending ? <span className="spinner" /> : "Send ↗"}</button></div>
       </form>
       <button className="mobile-cart-trigger" onClick={() => setMobileCartOpen(true)}>{cart?.items.length ? `${cart.items.length} item${cart.items.length === 1 ? "" : "s"} · ${money(cart.total_inr)}` : "Live cart"}<span>View cart →</span></button>
     </section>
