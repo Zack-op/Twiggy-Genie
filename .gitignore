@@ -228,3 +228,4 @@ __marimo__/
 /frontend/tsconfig.tsbuildinfo
 /frontend/next-env.d.ts
 /frontend/.genie-build/
+frontend/.env.local
